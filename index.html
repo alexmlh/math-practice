@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Math Practice</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#173b36;background:#f4f3ea;font:17px/1.5 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:36px 18px}header{font-weight:800;font-size:24px;letter-spacing:-1px;margin-bottom:24px}header b{background:#17685d;color:white;border-radius:10px;padding:2px 9px;margin-right:8px}nav,form,.actions,.meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}nav{margin-bottom:20px}button,select,input{font:inherit;color:inherit;border:1px solid #91aaa2;border-radius:10px;padding:10px 14px;background:white}button,select{cursor:pointer}button{font-weight:650}button:hover{background:#e5f1e9}button.primary{color:white;background:#17685d;border-color:#17685d}button.primary:hover{background:#104f46}label{font-weight:650}section{background:#fffef9;border:1px solid #d5dad0;border-radius:22px;padding:clamp(20px,5vw,40px);box-shadow:0 6px 0 #e3e5da}.meta{justify-content:space-between;font-size:15px;font-weight:650}progress{width:100%;height:8px;accent-color:#23766b;margin-top:12px}h1{font-size:clamp(48px,10vw,78px);letter-spacing:-3px;margin:32px 0 20px;line-height:1.2}form label{width:100%}input{width:7em;font-size:24px}input:focus,button:focus-visible,select:focus-visible{outline:3px solid #c47923;outline-offset:3px}.actions{margin-top:20px}#feedback{min-height:1.5em;margin:16px 0 0}#review{padding-left:22px}li{margin:6px 0}[hidden]{display:none!important}
+</style>
+<main><header><b aria-hidden="true">×</b> Math Practice</header>
+<nav aria-label="Practice settings"><label for="topic">Topic</label><select id="topic"><option value="mixed">All topics</option><option value="mul">Multiplication</option><option value="div">Division</option><option value="root">Square roots</option><option value="square">Squares</option></select></nav>
+<section><div class="meta"><span id="mode"></span><span id="counter"></span></div><progress id="progress" aria-label="Questions answered"></progress>
+<h1 id="question"></h1><form id="form"><label for="answer">Your answer</label><input id="answer" aria-describedby="question" inputmode="numeric" autocomplete="off" required pattern="[0-9]+" title="Enter a whole number"><button class="primary">Enter ↵</button></form>
+<p id="feedback" role="status"></p><div id="results" hidden><h2 id="reviewTitle"></h2><ul id="review"></ul></div></section>
+<div class="actions"><button id="practice">Restart practice (10)</button><button id="exam">Start exam (30)</button></div></main>
+<script>
+const el=id=>document.getElementById(id);
+function shuffle(items){
+  for(let i=items.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[items[i],items[j]]=[items[j],items[i]]}
+  return items;
+}
+function makePool(topic){
+  const items=[];
+  if(topic==='root'||topic==='square'){
+    for(let n=0;n<=15;n++)items.push(topic==='root'?{text:'√'+n*n,value:n}:{text:n+'²',value:n*n});
+  }else{
+    for(let a=0;a<=10;a++)for(let b=topic==='div'?1:0;b<=10;b++){
+      const fact=topic==='div'?{text:a*b+' ÷ '+b,value:a}:{text:a+' × '+b,value:a*b};
+      fact.hard=a>=6&&a<=9&&b>=6&&b<=9;
+      items.push(fact);
+    }
+  }
+  return items;
+}
+const historyKey='math-practice.missed.v1';
+let missed={};
+try{const saved=JSON.parse(localStorage.getItem(historyKey));if(saved&&typeof saved==='object')missed=saved}catch{}
+function remember(q,correct){
+  const score=Math.max(0,Math.min(6,(missed[q.text]||0)+(correct?-1:2)));
+  if(score)missed[q.text]=score;else delete missed[q.text];
+  try{localStorage.setItem(historyKey,JSON.stringify(missed))}catch{}
+}
+function takeQuestions(topic,count,includeZero){
+  const all=makePool(topic),pool=all.filter(q=>q.value!==0),result=[];
+  if(includeZero)result.push(shuffle(all.filter(q=>q.value===0))[0]);
+  while(result.length<count){
+    const available=pool.slice(),round=[];
+    const review=shuffle(available.filter(q=>missed[q.text]>0));
+    for(const q of review.slice(0,Math.ceil((count-result.length)/4))){
+      round.push(q);available.splice(available.indexOf(q),1);
+    }
+    while(available.length&&result.length+round.length<count){
+      const weights=available.map(q=>(q.hard?5:1)*(1+(missed[q.text]||0)));
+      let ticket=Math.random()*weights.reduce((sum,w)=>sum+w,0);
+      let i=0;while(i<weights.length-1&&ticket>=weights[i])ticket-=weights[i++];
+      round.push(available.splice(i,1)[0]);
+    }
+    result.push(...shuffle(round));
+  }
+  if(includeZero){const index=Math.floor(Math.random()*count);[result[0],result[index]]=[result[index],result[0]]}
+  return result;
+}
+let questions=[],position=0,mistakes=[],isExam=false;
+function start(exam){
+  isExam=exam;position=0;mistakes=[];
+  const count=exam?30:10,topic=el('topic').value;
+  const topics=topic==='mixed'?shuffle(['mul','div','root','square']):[topic];
+  const zeroTopic=Math.random()<(exam?0.3:0.1)?topics[0]:null;
+  questions=topics.flatMap((t,i)=>takeQuestions(t,Math.floor(count/topics.length)+(i<count%topics.length?1:0),t===zeroTopic));
+  if(topic==='mixed')shuffle(questions);
+  el('mode').textContent=exam?'Exam':'Practice';el('progress').max=count;el('form').hidden=false;
+  el('results').hidden=true;el('feedback').textContent='';showQuestion();
+}
+function showQuestion(){
+  el('counter').textContent='Question '+(position+1)+' of '+questions.length;
+  el('progress').value=position;el('question').textContent=questions[position].text+' = ?';
+  el('answer').value='';el('answer').focus();
+}
+function finish(){
+  el('progress').value=position;el('counter').textContent='Round complete';el('form').hidden=true;
+  el('question').textContent=(position-mistakes.length)+' / '+position;
+  el('feedback').textContent=mistakes.length?'Correct answers':'Every answer correct. Well done!';
+  el('results').hidden=!mistakes.length;el('reviewTitle').textContent='Try these again';
+  el('review').replaceChildren(...mistakes.map(({q,given})=>{
+    const li=document.createElement('li');li.textContent=q.text+' = '+q.value+' (your answer: '+given+')';return li;
+  }));
+  el(isExam?'exam':'practice').focus();
+}
+el('form').onsubmit=event=>{
+  event.preventDefault();if(position>=questions.length)return;
+  const q=questions[position],given=el('answer').value;
+  if(!/^\d+$/.test(given))return;
+  const correct=Number(given)===q.value;if(!correct)mistakes.push({q,given});
+  remember(q,correct);
+  el('feedback').textContent=isExam?'':correct?'Correct!':'Previous answer: '+q.text+' = '+q.value;
+  position++;if(position===questions.length)finish();else showQuestion();
+};
+el('practice').onclick=()=>start(false);el('exam').onclick=()=>start(true);
+el('topic').onchange=()=>start(isExam);start(false);
+</script></html>
